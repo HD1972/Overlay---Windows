@@ -3,22 +3,39 @@ import "./OverlayScreen.css";
 // Backend connections disabled
 // import wsClient from "../services/webSocket";
 import { startStep, getHelpTip, advanceStep, goToPreviousStep, getCurrentStep } from "../services/apiService";
+import overlayConfig from "../config/envConfig";
+
+// Ensure overlayConfig is always defined with fallbacks
+const config = overlayConfig || {
+  api: { url: 'http://localhost:5000', timeout: 10000, autoRetry: true, retryAttempts: 3, retryDelay: 1000 },
+  appearance: { opacity: 0.6, bgColor: 'rgba(0, 0, 0, 0.6)', borderColor: 'rgba(255, 255, 255, 0.2)', textColor: '#ffffff', accentColor: '#4A90E2', borderRadius: 12, fontFamily: 'Libre Baskerville, serif' },
+  features: { showNavigation: true, showQuestionForm: true, autoScroll: true, showLoading: true },
+  content: { defaultHeader: 'Overlay Screen', defaultMessage: 'Ready to start learning!', questionPlaceholder: 'Type your question here...', loadingMessage: 'Loading step information...' },
+  behavior: { enableLogging: true },
+  messages: { aiMessageBg: 'rgba(255, 255, 255, 0.1)', userMessageBg: '#4A90E2', maxWidth: 80 }
+};
 
 const OverlayScreen = () => {
-  const [header, setHeader] = useState("Step 1");
+  const [header, setHeader] = useState("Loading...");
   const [allConversations, setAllConversations] = useState({});
   const [currentStepId, setCurrentStepId] = useState(null);
   const [question, setQuestion] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isNavigating, setIsNavigating] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
   const conversationEndRef = useRef(null);
 
   const scrollToBottom = () => {
-    conversationEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (config?.features?.autoScroll) {
+      conversationEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   };
 
   useEffect(() => {
-    scrollToBottom();
+    if (config?.features?.autoScroll) {
+      scrollToBottom();
+    }
   }, [allConversations, currentStepId]);
 
   const updateConversation = (stepId, newMessages) => {
@@ -30,6 +47,8 @@ const OverlayScreen = () => {
 
   useEffect(() => {
     const fetchCurrentStep = async () => {
+      setIsLoading(true);
+      setError(null);
       try {
         const response = await getCurrentStep();
         const data = response?.data;
@@ -40,7 +59,9 @@ const OverlayScreen = () => {
           if (!allConversations[stepId]) {
             updateConversation(stepId, [{ sender: 'ai', text: data.step_info.description || "Here is the current step." }]);
           }
+          setIsLoading(false);
         } else {
+          // Try to start a new step
           const startResponse = await startStep();
           const startData = startResponse?.data;
           if (startData?.status === "success") {
@@ -48,13 +69,32 @@ const OverlayScreen = () => {
             setCurrentStepId(stepId);
             setHeader(startData.step_name || "First Step");
             updateConversation(stepId, [{ sender: 'ai', text: startData.step_description || "Welcome to the lesson!" }]);
+            setIsLoading(false);
+          } else {
+            // No step available, show default content
+            const defaultStepId = "default-1";
+            setCurrentStepId(defaultStepId);
+            setHeader(config?.content?.defaultHeader || 'Overlay Screen');
+            updateConversation(defaultStepId, [{ sender: 'ai', text: config?.content?.defaultMessage || 'Ready to start learning!' }]);
+            setIsLoading(false);
           }
         }
       } catch (error) {
-        console.error("Failed to fetch or initialize step:", error);
+        if (config?.behavior?.enableLogging) {
+          console.error("Failed to fetch or initialize step:", error);
+        }
+        setError("Unable to connect to backend. Make sure the server is running.");
+        // Show default content even on error
+        const defaultStepId = "default-1";
+        setCurrentStepId(defaultStepId);
+        setHeader(config?.content?.defaultHeader || 'Overlay Screen');
+        const errorMessage = `The overlay is working, but couldn't connect to the backend. Make sure the Flask server is running on ${config?.api?.url || 'http://localhost:5000'}`;
+        updateConversation(defaultStepId, [{ sender: 'ai', text: errorMessage }]);
+        setIsLoading(false);
       }
     };
     fetchCurrentStep();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleQuestionSubmit = async (e) => {
@@ -74,7 +114,9 @@ const OverlayScreen = () => {
           updateConversation(currentStepId, [...newConversation, { sender: 'ai', text: "Sorry, I couldn't find an answer. Please try again." }]);
         }
       } catch (error) {
-        console.error("Error getting help tip:", error);
+        if (config?.behavior?.enableLogging) {
+          console.error("Error getting help tip:", error);
+        }
         updateConversation(currentStepId, [...newConversation, { sender: 'ai', text: "An error occurred. Please check the console." }]);
       } finally {
         setIsSubmitting(false);
@@ -100,7 +142,9 @@ const OverlayScreen = () => {
         handleStepChange(response.data);
       }
     } catch (error) {
-      console.error("Error going to previous step:", error);
+      if (config?.behavior?.enableLogging) {
+        console.error("Error going to previous step:", error);
+      }
     } finally {
       setIsNavigating(false);
     }
@@ -121,7 +165,9 @@ const OverlayScreen = () => {
         updateConversation(stepId, [{ sender: 'ai', text: "Congratulations, you have completed the lesson!" }]);
       }
     } catch (error) {
-      console.error("Error advancing to next step:", error);
+      if (config?.behavior?.enableLogging) {
+        console.error("Error advancing to next step:", error);
+      }
     } finally {
       setIsNavigating(false);
     }
@@ -129,35 +175,63 @@ const OverlayScreen = () => {
 
   const currentConversation = allConversations[currentStepId] || [];
 
+  // Inject CSS variables from config with fallbacks
+  const overlayStyle = {
+    '--overlay-bg-color': config?.appearance?.bgColor || 'rgba(0, 0, 0, 0.6)',
+    '--overlay-border-color': config?.appearance?.borderColor || 'rgba(255, 255, 255, 0.2)',
+    '--overlay-text-color': config?.appearance?.textColor || '#ffffff',
+    '--overlay-accent-color': config?.appearance?.accentColor || '#4A90E2',
+    '--overlay-border-radius': `${config?.appearance?.borderRadius || 12}px`,
+    '--overlay-font-family': config?.appearance?.fontFamily || 'Libre Baskerville, serif',
+    '--overlay-opacity': config?.appearance?.opacity || 0.6,
+    '--ai-message-bg': config?.messages?.aiMessageBg || 'rgba(255, 255, 255, 0.1)',
+    '--user-message-bg': config?.messages?.userMessageBg || '#4A90E2',
+    '--message-max-width': `${config?.messages?.maxWidth || 80}%`,
+  };
+
   return (
-    <div className="overlay-screen">
+    <div className="overlay-screen" style={overlayStyle}>
       <h1 className="overlay-header">{header}</h1>
       <div className="overlay-body">
-        {currentConversation.map((message, index) => (
-          <div key={index} className={`message ${message.sender}`}>
-            <p>{message.text}</p>
+        {isLoading && config?.features?.showLoading ? (
+          <div className="message ai">
+            <p>{config?.content?.loadingMessage || 'Loading step information...'}</p>
           </div>
-        ))}
+        ) : error ? (
+          <div className="message ai">
+            <p style={{ color: '#ff6b6b' }}>{error}</p>
+          </div>
+        ) : (
+          currentConversation.map((message, index) => (
+            <div key={index} className={`message ${message.sender}`}>
+              <p>{message.text}</p>
+            </div>
+          ))
+        )}
         <div ref={conversationEndRef} />
       </div>
-      <div className="overlay-navigation">
-        <button className="overlay-nav-button overlay-nav-prev" onClick={handlePrevious} disabled={isNavigating}>
-          <span className="overlay-nav-icon">←</span>
-        </button>
-        <button className="overlay-nav-button overlay-nav-next" onClick={handleNext} disabled={isNavigating}>
-          <span className="overlay-nav-icon">→</span>
-        </button>
-      </div>
-      <form className="overlay-question-form" onSubmit={handleQuestionSubmit}>
-        <input
-          type="text"
-          className="overlay-question-input"
-          placeholder={isSubmitting ? "Getting help..." : "Type your question here..."}
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          disabled={isSubmitting || !currentStepId}
-        />
-      </form>
+      {config?.features?.showNavigation && (
+        <div className="overlay-navigation">
+          <button className="overlay-nav-button overlay-nav-prev" onClick={handlePrevious} disabled={isNavigating}>
+            <span className="overlay-nav-icon">←</span>
+          </button>
+          <button className="overlay-nav-button overlay-nav-next" onClick={handleNext} disabled={isNavigating}>
+            <span className="overlay-nav-icon">→</span>
+          </button>
+        </div>
+      )}
+      {config?.features?.showQuestionForm && (
+        <form className="overlay-question-form" onSubmit={handleQuestionSubmit}>
+          <input
+            type="text"
+            className="overlay-question-input"
+            placeholder={isSubmitting ? "Getting help..." : (config?.content?.questionPlaceholder || 'Type your question here...')}
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            disabled={isSubmitting || !currentStepId}
+          />
+        </form>
+      )}
     </div>
   );
 };

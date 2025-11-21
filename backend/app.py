@@ -2,7 +2,9 @@ import os
 import sys
 import base64
 import logging
+from pathlib import Path
 
+from dotenv import load_dotenv
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from utils.learning_agent import handle_screenshot
@@ -12,12 +14,41 @@ from utils.step_manager import step_manager
 # Add the backend directory to Python path
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-app = Flask(__name__)
-CORS(app)  # Allow React to make requests
-
-# Configure logging
+# Configure logging first
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# Load environment variables
+# Priority: .env.local > .env (local overrides default)
+backend_dir = Path(__file__).parent
+env_file = backend_dir / '.env'
+env_local_file = backend_dir / '.env.local'
+
+# Load .env first, then .env.local (which will override .env values)
+# This ensures .env.local takes precedence over .env
+if env_file.exists():
+    load_dotenv(env_file)
+    logger.info(f"Loaded environment from {env_file}")
+else:
+    # Fallback: try loading from current directory
+    load_dotenv()
+
+if env_local_file.exists():
+    load_dotenv(env_local_file, override=True)
+    logger.info(f"Loaded environment from {env_local_file} (overrides .env)")
+else:
+    # Try loading .env.local from current directory as fallback
+    load_dotenv('.env.local', override=True)
+
+# Log loaded environment variables (without sensitive values)
+env_vars = ['OPENAI_API_KEY', 'OPENAI_MODEL', 'SUPABASE_URL', 'SUPABASE_KEY', 
+            'DEFAULT_LESSON_ID', 'LAVA_BASE_URL', 'LAVA_FORWARD_TOKEN',
+            'GOOGLE_APPLICATION_CREDENTIALS', 'project_id']
+loaded_vars = {var: 'SET' if os.getenv(var) else 'NOT SET' for var in env_vars}
+logger.info(f"Environment variables status: {loaded_vars}")
+
+app = Flask(__name__)
+CORS(app)  # Allow React to make requests
 
 # Import routes
 from routes import api_routes

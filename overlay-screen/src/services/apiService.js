@@ -1,9 +1,16 @@
 import axios from 'axios';
+import overlayConfig from '../config/envConfig';
+
+// Ensure overlayConfig is always defined with fallbacks
+const config = overlayConfig || {
+  api: { url: 'http://localhost:5000', timeout: 10000, autoRetry: true, retryAttempts: 3, retryDelay: 1000 },
+  behavior: { enableLogging: true }
+};
 
 // Create axios instance with base configuration
 const api = axios.create({
-  baseURL: process.env.REACT_APP_API_URL || 'http://localhost:5000',
-  timeout: 10000,
+  baseURL: config?.api?.url || 'http://localhost:5000',
+  timeout: config?.api?.timeout || 10000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -11,23 +18,66 @@ const api = axios.create({
 
 // Request interceptor
 api.interceptors.request.use(
-  (config) => {
-    console.log(`Making ${config.method?.toUpperCase()} request to ${config.url}`);
-    return config;
+  (requestConfig) => {
+    // Initialize retry count for this request if not set
+    if (!requestConfig.__retryCount) {
+      requestConfig.__retryCount = 0;
+    }
+    
+    if (config?.behavior?.enableLogging) {
+      console.log(`Making ${requestConfig.method?.toUpperCase()} request to ${requestConfig.url}`);
+    }
+    
+    return requestConfig;
   },
   (error) => {
     return Promise.reject(error);
   }
 );
 
-// Response interceptor
+// Response interceptor with retry logic
+const maxRetries = config?.api?.retryAttempts || 3;
+const retryDelay = config?.api?.retryDelay || 1000;
+
 api.interceptors.response.use(
   (response) => {
-    console.log(`Response from ${response.config.url}:`, response.data);
+    if (config?.behavior?.enableLogging) {
+      console.log(`Response from ${response.config.url}:`, response.data);
+    }
     return response;
   },
-  (error) => {
-    console.error('API Error:', error.response?.data || error.message);
+  async (error) => {
+    const errorConfig = error.config || {};
+    
+    // Initialize retry count if not set
+    if (errorConfig.__retryCount === undefined) {
+      errorConfig.__retryCount = 0;
+    }
+    
+    // Log error
+    if (config?.behavior?.enableLogging) {
+      console.error('API Error:', error.response?.data || error.message);
+    }
+    
+    // Retry logic - only retry on server errors (5xx) or network errors
+    const shouldRetry = config?.api?.autoRetry && 
+        errorConfig.__retryCount < maxRetries && 
+        (!error.response || error.response.status >= 500);
+    
+    if (shouldRetry) {
+      errorConfig.__retryCount += 1;
+      
+      if (config?.behavior?.enableLogging) {
+        console.log(`Retrying request (${errorConfig.__retryCount}/${maxRetries})...`);
+      }
+      
+      // Wait before retrying
+      await new Promise(resolve => setTimeout(resolve, retryDelay));
+      
+      // Retry the request
+      return api(errorConfig);
+    }
+    
     return Promise.reject(error);
   }
 );

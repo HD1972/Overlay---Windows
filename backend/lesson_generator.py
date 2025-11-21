@@ -3,7 +3,9 @@ import requests
 import json
 from dotenv import load_dotenv
 
+# Load .env and .env.local (local overrides)
 load_dotenv('.env')
+load_dotenv('.env.local', override=True)
 
 def call_lava(messages, model='llama-3.3-70b-versatile', temperature=0.7, max_tokens=2000):
     """Make a call to Groq via Lava"""

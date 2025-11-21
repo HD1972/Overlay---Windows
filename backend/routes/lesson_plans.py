@@ -8,7 +8,9 @@ from flask import Blueprint, jsonify, request
 from lesson_generator import generate_full_course
 from tools.bright_data_tool import scrape_to_txt
 
+# Load .env and .env.local (local overrides)
 load_dotenv()
+load_dotenv('.env.local', override=True)
 
 # Create a blueprint for lesson plan routes
 lesson_plans_bp = Blueprint('lesson_plans', __name__)

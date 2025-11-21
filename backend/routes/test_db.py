@@ -6,6 +6,9 @@ test_db_bp = Blueprint("test_db", __name__)
 
 @test_db_bp.route("/insert-db", methods=["GET"])
 def insert_db():
+    if supabase is None:
+        return jsonify({"error": "Supabase is not configured. Please set SUPABASE_URL and SUPABASE_KEY in your .env file."}), 503
+    
     try:
         supabase.table("lesson").insert(
             {

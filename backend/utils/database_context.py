@@ -3,7 +3,9 @@ from typing import Dict, Any, Optional, Tuple
 from dotenv import load_dotenv
 from supabase import create_client, Client
 
+# Load .env and .env.local (local overrides)
 load_dotenv()
+load_dotenv('.env.local', override=True)
 
 class DatabaseContextProvider:
     """Handles database operations and context injection for AI agents using Supabase client."""

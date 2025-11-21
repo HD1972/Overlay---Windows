@@ -10,7 +10,9 @@ from langchain_core.runnables import RunnableLambda
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# Load .env and .env.local (local overrides)
 load_dotenv()
+load_dotenv('.env.local', override=True)
 
 # Global variable to hold the chat model instance
 chat_model = None
@@ -22,7 +24,10 @@ def _initialize_chat():
         api_key = os.environ.get("OPENAI_API_KEY")
         if not api_key:
             raise ValueError("OPENAI_API_KEY environment variable not set.")
-        chat_model = ChatOpenAI(model="gpt-4o", openai_api_key=api_key)
+        # Use OPENAI_MODEL from env if set, otherwise default to gpt-4o
+        model = os.environ.get("OPENAI_MODEL", "gpt-4o")
+        chat_model = ChatOpenAI(model=model, openai_api_key=api_key)
+        logger.info(f"Initialized OpenAI chat model: {model}")
 
 def handle_screenshot(screenshot_base64, step_description, user_query, conversation_history=None):
     """
